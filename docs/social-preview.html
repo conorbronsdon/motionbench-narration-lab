@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Social preview</title>
+<!-- Numbers from results/pilot.json: route coral, brief diagram, revision repair, failure_count. -->
+<!-- Render with card.py from https://github.com/conorbronsdon/agent-skills/tree/main/social-preview -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1280px;height:640px;overflow:hidden}
+:root{--sans:Inter,"Segoe UI","Helvetica Neue",Arial,sans-serif;--mono:"JetBrains Mono",Consolas,Menlo,"DejaVu Sans Mono",monospace}
+.copy{display:flex;flex-direction:column}
+h1{font:700 60px/1.05 var(--mono);letter-spacing:-2px}
+.headline{font-size:39px;line-height:1.22;font-weight:600;margin-top:30px}
+.support{font-size:25px;line-height:1.4;color:var(--muted);margin-top:22px}
+.foot{margin-top:auto;font-size:21px;color:var(--muted)}
+body{--bg:#f8f3e9;--ink:#1d1a16;--muted:#635b50;--panel:#fffdf8;background:var(--bg);color:var(--ink);font-family:var(--sans);display:grid;grid-template-columns:500px 1fr;gap:44px;padding:64px}
+h1{font-size:54px}
+.right{align-self:center}.fs{display:flex;gap:26px;align-items:center}
+.f{background:#14181f;color:#f5f4ef;border-radius:6px;padding:24px 22px;font-family:var(--mono);display:flex;flex-direction:column}
+.wide{width:350px;height:264px;border-top:7px solid #2f9e63}.tall{width:252px;height:420px;border-top:7px solid #d8452e}
+.t{font-size:22px;margin-bottom:16px}.t b{font-size:28px}.l{display:flex;justify-content:space-between;font-size:23px;line-height:1.7}
+.ok{color:#7fe0a8}.no{color:#ff8d78}.v{margin-top:auto;font:700 25px var(--sans)}
+.cap{font-size:22px;line-height:1.4;color:var(--muted);margin-top:22px}
+</style></head><body>
+<div class="copy"><h1>Narration Motion Lab</h1><p class="headline">The repair passed in landscape. Portrait still failed.</p><p class="support">Checks narrated motion graphics for cue, source, hold and format</p><p class="foot">Conor Bronsdon &middot; Chain of Thought</p></div><div class="right"><div class="fs"><div class="f wide"><p class="t"><b>wide</b> </p><p class="l ok"><span>draft</span><span>0</span></p><p class="l ok"><span>review</span><span>0</span></p><p class="l ok"><span>disclosure</span><span>0</span></p><p class="v">passes</p></div><div class="f tall"><p class="t"><b>tall</b> </p><p class="l ok"><span>draft</span><span>0</span></p><p class="l no"><span>review</span><span>107</span></p><p class="l no"><span>disclosure</span><span>211</span></p><p class="v">still fails</p></div></div><p class="cap">Failure counts per required text, after one model repair.<br>From results/pilot.json</p></div>
+</body></html>
