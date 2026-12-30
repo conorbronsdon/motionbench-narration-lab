@@ -14,10 +14,23 @@ export function observe({reads, safe}) {
   const propagated = rootStyle.display === 'none' ? null : bodyPropagates ? body : root;
   const viewport = {left:0, top:0, right:root.clientWidth, bottom:root.clientHeight};
   const alpha = color => {
-    const match = color.match(/rgba?\(([^)]+)\)/);
-    if (!match) return color === 'transparent' ? 0 : 1;
-    const parts = match[1].split(/[,/\s]+/).filter(Boolean);
-    return parts.length > 3 ? Number.parseFloat(parts[3]) : 1;
+    if (color === 'transparent') return 0;
+    // rgba(r, g, b, a), or the slash form that color(), oklch(), lab() and color-mix() compute to.
+    const value = (color.match(/\/\s*([^\s)]+)\s*\)$/) ?? color.match(/^rgba\((?:[^,]+,){3}\s*([^\s)]+)\s*\)$/))?.[1];
+    if (value === undefined) return 1;
+    return value === 'none' ? 0 : Number.parseFloat(value) * (value.endsWith('%') ? .01 : 1);
+  };
+  // The fill colour paints text, not `color`. An outline or a background clipped to the text paints it too.
+  const paint = (cs, parent) => {
+    let strongest = alpha(cs.webkitTextFillColor);
+    if (Number.parseFloat(cs.webkitTextStrokeWidth) > 0) strongest = Math.max(strongest, alpha(cs.webkitTextStrokeColor));
+    // The body's background belongs to the canvas, and an ancestor's doesn't reach a transformed, contained or out-of-flow child.
+    for (let p = parent; p && p !== body && p !== root; p = p.parentElement) {
+      const bg = getComputedStyle(p);
+      if (/\btext\b/.test(bg.backgroundClip)) strongest = Math.max(strongest, bg.backgroundImage !== 'none' ? 1 : alpha(bg.backgroundColor));
+      if (/absolute|fixed/.test(bg.position) || [bg.transform, bg.scale, bg.rotate, bg.translate, bg.contain].some(v => v !== 'none')) break;
+    }
+    return strongest;
   };
   return reads.map(read => {
     let matches;
@@ -33,7 +46,8 @@ export function observe({reads, safe}) {
       const cs = getComputedStyle(node.parentElement);
       let horizontal = true;
       for (let p = node.parentElement; p; p = p.parentElement) {
-        const transform = getComputedStyle(p).transform;
+        const {transform, rotate} = getComputedStyle(p);
+        if (rotate !== 'none' && Number.parseFloat(rotate) !== 0) horizontal = false;
         if (transform !== 'none') { const m = new DOMMatrix(transform); if (Math.abs(m.b) > .0001 || Math.abs(m.c) > .0001 || !m.is2D) horizontal = false; }
       }
       measure.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
@@ -53,6 +67,8 @@ export function observe({reads, safe}) {
         opacity *= Number(cs.opacity);
         if (cs.display === 'none' || cs.visibility !== 'visible' || cs.contentVisibility === 'hidden') visible = false;
         if (cs.transform !== 'none') { const m = new DOMMatrix(cs.transform); scale *= Math.min(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)); }
+        // The `scale` property resizes text without appearing in `transform`.
+        if (cs.scale !== 'none') { const [x, y = x] = cs.scale.split(' ').map(Number); scale *= Math.min(Math.abs(x), Math.abs(y)); }
         // Non-rectangular masks cannot be established with a text-range bound.
         if (cs.clipPath !== 'none' || (cs.maskImage && cs.maskImage !== 'none') || cs.clip !== 'auto' || cs.filter !== 'none') { visible = false; reasons.push('unsupported-mask-or-filter'); }
         const viewportClip = parent === propagated;
@@ -67,8 +83,9 @@ export function observe({reads, safe}) {
           for (const r of glyphs) if (r.left < b.left - .5 || r.right > b.right + .5 || r.top < b.top - .5 || r.bottom > b.bottom + .5) { fits = false; reasons.push('ancestor-clip'); }
         }
       }
-      if (opacity * alpha(cs.color) < .95) { visible = false; reasons.push('opacity-or-color'); }
-      font = Math.min(font, Number.parseFloat(cs.fontSize) * scale);
+      if (opacity * paint(cs, node.parentElement) < .95) { visible = false; reasons.push('opacity-or-color'); }
+      // Computed font size ignores CSS zoom.
+      font = Math.min(font, Number.parseFloat(cs.fontSize) * scale * (node.parentElement.currentCSSZoom ?? 1));
       for (const r of glyphs) {
         rects.push([r.left, r.top, r.right, r.bottom]);
         if (r.left < safe[0] - .5 || r.top < safe[1] - .5 || r.right > safe[2] + .5 || r.bottom > safe[3] + .5) { fits = false; reasons.push('safe-bounds'); }
