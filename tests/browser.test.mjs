@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {PNG} from 'pngjs';
+import {execFileSync} from 'node:child_process';
 import {evaluate} from '../tools/evaluate.mjs';
 const brief={id:'browser-controls',duration:.3,fps:10,formats:[{id:'wide',width:600,height:400,safe:[20,20,580,380]},{id:'tall',width:400,height:600,safe:[20,20,380,580]}],reads:[{id:'value',selector:'#value',text:'42 requests',cue:.1,toleranceFrames:0,hold:[.1,.3],minFontPx:24,stable:true}]};
 const html=extra=>`<!doctype html><style>body{margin:0;background:#121725;color:white;font:30px Arial}#value{position:absolute;left:40px;top:80px} ${extra.css??''}</style><div id="value">42 requests</div>${extra.body??''}<script>window.seek=t=>{document.querySelector('#value').style.opacity=t<.1?0:1;${extra.seek??''}};${extra.script??''}</script>`;
@@ -63,4 +64,52 @@ test('viewport overflow propagation matches painted text', {timeout:120000}, asy
       assert.equal(report.pass,c.painted);
     });
   }finally{await fs.rm(temp,{recursive:true,force:true});}
+});
+
+test('text colour and size follow what is painted', {timeout:120000}, async t=>{
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'motion-lab-paint-'));
+  const wide={...brief,formats:[brief.formats[0]]};
+  const gradient='#value{background:linear-gradient(white,white);background-clip:text;color:transparent}';
+  const run=async(name,css)=>{
+    const input=path.join(temp,`${name}.html`),out=path.join(temp,name);
+    await fs.writeFile(input,`<!doctype html><style>body{margin:0;background:#121725;color:white;font:30px Arial}#value{position:absolute;left:40px;top:80px}${css}</style><div id="value"><span>42 requests</span></div><script>window.seek=t=>{document.querySelector('#value').style.opacity=t<.1?0:1};seek(0)</script>`);
+    const report=await evaluate({html:input,brief:wide,out}),[format]=report.formats;
+    const png=PNG.sync.read(await fs.readFile(path.join(out,format.screenshots.find(s=>s.t>=.1).file)));
+    let ink=0; for(let i=0;i<png.data.length;i+=4) if(png.data[i]>200&&png.data[i+1]>200&&png.data[i+2]>200) ink++;
+    return {report,format,ink};
+  };
+  try {
+    // Each accepted way to paint text sits beside the transparent version of it.
+    for(const [name,css,painted] of [
+      ['oklch','#value{color:oklch(1 0 0)}',true],['oklch-transparent','#value{color:oklch(1 0 0 / 0)}',false],
+      ['mix-transparent','#value{color:color-mix(in srgb,white 0%,transparent)}',false],
+      ['fill','#value{color:transparent;-webkit-text-fill-color:white}',true],['fill-transparent','#value{-webkit-text-fill-color:transparent}',false],
+      ['outline','#value{color:transparent;-webkit-text-stroke:2px white}',true],['outline-transparent','#value{color:transparent;-webkit-text-stroke:2px transparent}',false],
+      ['gradient',gradient,true],['gradient-misses-transformed-child',`${gradient}span{display:inline-block;transform:translateX(1px)}`,false],
+    ]) await t.test(name,async()=>{
+      const {report,format,ink}=await run(name,css);
+      if(painted) assert.ok(ink>200,`expected painted text, got ${ink} bright pixels`); else assert.equal(ink,0,'expected no painted text');
+      assert.equal(report.pass,painted);
+      if(!painted) assert.ok(format.failures.some(f=>f.reasons?.includes('opacity-or-color')));
+    });
+    // 30px text: half size is under the 24px minimum, one and a half times is over it.
+    for(const [name,css,pass] of [['scale-down','#value{scale:.5;transform-origin:0 0}',false],['scale-up','#value{scale:1.5;transform-origin:0 0}',true],['zoom-down','#value{zoom:.5}',false],['zoom-up','#value{zoom:1.5}',true]])
+      await t.test(name,async()=>assert.equal((await run(name,css)).report.pass,pass));
+  }finally{await fs.rm(temp,{recursive:true,force:true});}
+});
+
+test('the browser the pinned Playwright installs is found on each system', async t=>{
+  for(const system of ['mac15-arm64','mac15','win64','ubuntu24.04-x64']) await t.test(system,async()=>{
+    const cache=await fs.mkdtemp(path.join(os.tmpdir(),'motion-lab-browsers-'));
+    const {MOTION_CHROME,PRODUCER_HEADLESS_SHELL_PATH,...env}=process.env;
+    const node=code=>execFileSync(process.execPath,['--input-type=module','-e',code],{cwd:path.resolve(import.meta.dirname,'..'),encoding:'utf8',env:{...env,PLAYWRIGHT_BROWSERS_PATH:cache,PLAYWRIGHT_HOST_PLATFORM_OVERRIDE:system}}).trim();
+    try {
+      const installed=node("import {chromium} from 'playwright-core'; console.log(chromium.executablePath())");
+      assert.ok(installed.startsWith(cache));
+      const find="import {browserPath} from './tools/evaluate.mjs'; console.log(await browserPath().catch(e=>e.message))";
+      assert.match(node(find),/Chromium unavailable/);
+      await fs.mkdir(path.dirname(installed),{recursive:true}); await fs.writeFile(installed,'');
+      assert.equal(node(find),installed);
+    }finally{await fs.rm(cache,{recursive:true,force:true});}
+  });
 });

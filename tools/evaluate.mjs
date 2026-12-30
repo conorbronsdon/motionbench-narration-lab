@@ -25,9 +25,12 @@ export async function browserPath() {
   for (const candidate of [process.env.MOTION_CHROME, process.env.PRODUCER_HEADLESS_SHELL_PATH]) {
     if (candidate) { await fs.access(candidate); return candidate; }
   }
+  // The build the pinned Playwright installs, wherever it puts it on this system.
+  const pinned = chromium.executablePath();
+  if (pinned && await fs.access(pinned).then(() => true, () => false)) return pinned;
   const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || (process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA, 'ms-playwright') : process.platform === 'darwin' ? path.join(os.homedir(), 'Library/Caches/ms-playwright') : path.join(os.homedir(), '.cache/ms-playwright'));
   for (const dir of (await fs.readdir(cache).catch(() => [])).filter(s => /^chromium[-_]/.test(s)).sort().reverse()) {
-    for (const relative of ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe', 'chrome-linux/chrome', 'chrome-linux64/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium']) {
+    for (const relative of ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe', 'chrome-linux/chrome', 'chrome-linux64/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing']) {
       const candidate = path.join(cache, dir, relative);
       if (await fs.access(candidate).then(() => true, () => false)) return candidate;
     }
